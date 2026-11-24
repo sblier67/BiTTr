@@ -1,0 +1,62 @@
+Examining Bird Taxonomic and Trait Diversity in Tree Planting Sites 
+Script by: Siena Blier
+Date: 2026-11-23
+Analysis for QCBS intensive course final project
+
+===============================================================================
+0. Load libraries
+===============================================================================
+
+```{r}
+library(dplyr)
+library(tidyverse)
+#library(vegan)
+```
+
+===============================================================================
+1. Load bird community data
+===============================================================================
+
+```{r}
+comm <- read.csv("00_rawdata/tags_filtered.csv")
+str(comm)
+```
+
+Let's get this in the form of a presence-absence matrix, which we'll need for downstream analyses.
+
+```{r}
+# Only keep columns we need
+# the original data has many occurences of the same species for a given site, but we only care about presence/absence, so remove redundant entries
+comm.1 <- comm %>% select("location", species ="species_common_name") %>%  distinct(.keep_all =TRUE)
+
+# Remove two sites that don't have their pair site
+comm.2 <- comm.1 %>% filter(!(location %in% c("HOMR-1", "PELI-2")))
+
+# Add column that indicates presence (will be useful for next step)
+comm.2$presence <- 1
+
+# Turn into species-by-site matrix (presence-absence)
+comm.3 <- pivot_wider(comm.2, names_from = "species", values_from = "presence")
+
+# Check that we have the expected number columns 
+comm.2 %>% distinct(species) # 80 species
+
+dim(comm.3) # we have 81 columns, which makes sense (80 species + location)
+rm(comm, comm.1, comm.2)
+
+head(comm.3)
+```
+Let's replace NA values with zero's in our presence-absence matrix:
+
+```{r}
+pa_matrix <- comm.3 %>% replace(is.na(.), 0)
+  # Code from: https://www.statology.org/dplyr-replace-na-with-zero/
+head(pa_matrix)
+```
+
+
+
+
+Will need to download metadata (planting treatment) > could also recreate this metadata
+
+Will I need to do something with species names having spaces?
