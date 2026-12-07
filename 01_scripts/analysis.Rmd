@@ -1,7 +1,7 @@
 Examining Bird Taxonomic and Trait Diversity in Tree Planting Sites 
 Script by: Siena Blier
 Date: 2026-11-23
-Analysis for QCBS intensive course final project
+Statistical analysis for QCBS intensive course final project
 
 ===============================================================================
 0. Load libraries
@@ -11,52 +11,454 @@ Analysis for QCBS intensive course final project
 library(dplyr)
 library(tidyverse)
 #library(vegan)
+library(picante)
+library(corrplot)
+library(ggplot2)
+library(lme4)
+library(lmerTest)
 ```
 
 ===============================================================================
-1. Load bird community data
+1. Load data
 ===============================================================================
 
 ```{r}
-comm <- read.csv("00_rawdata/tags_filtered.csv")
-str(comm)
+# Presence-absence matrix
+load("02_outdata/pa_matrix.RData")
+
+# Site metadata
+load("02_outdata/metadata_FINAL.RData") 
+
+# Trait data from AVONICHE
+load("02_outdata/traits.RData")
 ```
 
-Let's get this in the form of a presence-absence matrix, which we'll need for downstream analyses.
+
+===============================================================================
+2.A Taxonomic diversity - SPECIES RICHNESS
+===============================================================================
+
+First we will test for a difference in species richness between planting and control sites with a paired t-test.
+
+Get the data ready: 
 
 ```{r}
-# Only keep columns we need
-# the original data has many occurences of the same species for a given site, but we only care about presence/absence, so remove redundant entries
-comm.1 <- comm %>% select("location", species ="species_common_name") %>%  distinct(.keep_all =TRUE)
+# Need a data frame with the species richness per site, and their treatment
 
-# Remove two sites that don't have their pair site
-comm.2 <- comm.1 %>% filter(!(location %in% c("HOMR-1", "PELI-2")))
+# Take the sum across the rows of P-A matrix to get SR per site
+sr.df <- pa_matrix.1 %>% 
+  mutate(SR = rowSums(.)) %>%
+  mutate(ARU.ID = rownames(pa_matrix.1)) %>% 
+  select(ARU.ID, SR)
 
-# Add column that indicates presence (will be useful for next step)
-comm.2$presence <- 1
+# and join metadata to get treatment (whether was planting or control site)
+sr.df <- metadata.new %>% select(ARU.ID,planting_YN,full.treatment) %>% left_join(sr.df,.,by="ARU.ID")
 
-# Turn into species-by-site matrix (presence-absence)
-comm.3 <- pivot_wider(comm.2, names_from = "species", values_from = "presence")
+# Change data types
+sr.df$planting_YN <- as.factor(sr.df$planting_YN)
+sr.df$full.treatment <- as.factor(sr.df$full.treatment)
 
-# Check that we have the expected number columns 
-comm.2 %>% distinct(species) # 80 species
+# Add column for general site name
+sr.df$site <- str_sub(sr.df$ARU.ID, start = 1, end = 4)
+  # Code from: https://stringr.tidyverse.org/reference/str_sub.html
 
-dim(comm.3) # we have 81 columns, which makes sense (80 species + location)
-rm(comm, comm.1, comm.2)
-
-head(comm.3)
 ```
-Let's replace NA values with zero's in our presence-absence matrix:
+
+Assumptions of paired t-test:
+Source: https://www.statology.org/paired-t-test-assumptions/
+
+1) Independence: There is some spatial structure to the data, but testing for this is beyond the scope. 
+2) Normality: 
+
 
 ```{r}
-pa_matrix <- comm.3 %>% replace(is.na(.), 0)
-  # Code from: https://www.statology.org/dplyr-replace-na-with-zero/
-head(pa_matrix)
+
+# Need a wider dataframe, where each row is a site, and there is a column for the SR of planting site and SR of control site
+sr.df.wide <- sr.df %>% 
+  select(-c(ARU.ID,full.treatment)) %>% 
+  pivot_wider(names_from=planting_YN, values_from = SR)
+
+sr.df.wide$difference <- sr.df.wide$Planting - sr.df.wide$Control
+hist(sr.df.wide$difference)
+
+# Test
+shapiro.test(sr.df.wide$difference)
+```
+
+Assumption is met. 
+
+3) No extreme outliers
+
+```{r}
+# Make a boxplot
+boxplot(sr.df.wide$difference)
+```
+
+There are some, but if I take those out I will have such an itty bitty sample size, so I'm keeping them. *Ask Bella*
+
+Let's do the t-test now! *Ask Bella*
+Source: https://www.statology.org/paired-samples-t-test-r/
+
+```{r}
+
+# Do the t-test
+t.test(sr.df.wide$Planting, sr.df.wide$Control, paired=TRUE, alternative ="greater") 
+```
+Looks like planting sites do have higher SR than control sites. 
+
+Now we will test for a difference in species richness between treatments, using a paired Analysis of Variance (ANOVA). *Ask Steve or Bella*
+
+Source: https://rcompanion.org/handbook/I_07.html
+
+```{r}
+# Run the ANOVA
+model = lmerTest::lmer(SR ~ full.treatment + (1|site),
+             data=sr.df,
+             REML=TRUE)
+anova(model)
+rand(model)
+```
+
+Looks like treatment and site have significant differences in species richness.
+
+*Test the assumptions!!!*
+
+```{r}
+# Look at statology for this
 ```
 
 
+===============================================================================
+2.B Taxonomic diversity - SPECIES COMPOSITION
+===============================================================================
+
+Source: https://kembellab.ca/r-workshop/biodivR/SK_Biodiversity_R.html
+With additional help from: https://researchdatapod.com/bray-curtis-dissimilarity/
+
+# Hierarchical clustering by Bray-Curtis dissimilarity
+
+??does this work without abundance data??
+
+```{r}
+# calculate Bray-Curtis distance among samples
+comm.bc.dist <- vegdist(pa_matrix.1, method="bray", binary=TRUE)
+# cluster communities using average-linkage algorithm
+comm.bc.clust <- hclust(comm.bc.dist, method="average")
+# plot cluster diagram
+plot(comm.bc.clust, ylab="Bray-Curtis dissimilarity")
+```
+
+Makes sense that within same park are clustered together - although interesting for MAVI!
+
+Now we perform the ordination! *check with Steve?*
+
+```{r}
+# The metaMDS function automatically transforms data and checks solution robustness
+comm.bc.mds <- metaMDS(pa_matrix.1, distance="bray", binary=TRUE)
+# Assess goodness of ordination fit (stress plot)
+stressplot(comm.bc.mds)
+# plot site scores as text
+# automated plotting of results - tries to eliminate overlapping labels
+ordiplot(comm.bc.mds, display="sites", type="text")
+```
+
+Add bird species to see what's driving the differences: 
+
+```{r}
+# automated plotting of results - tries to eliminate overlapping labels
+ordipointlabel(comm.bc.mds)
+```
+
+That second plot is too crazy to be meaningful! 
+
+*Try this plot from steve??*
+
+```{r}
+# ordination plots are highly customizable
+# set up the plotting area but don't plot anything yet
+mds.fig <- ordiplot(comm.bc.mds, type="none")
+# plot just the samples, colour by habitat, pch=19 means plot a circle
+points(mds.fig, "sites", pch=19, col="green", select=metadata$habitat=="Fescue")
+points(mds.fig, "sites", pch=19, col="blue", select=metadata$habitat=="Mixedgrass")
+# add confidence ellipses around habitat types
+ordiellipse(comm.bc.mds, metadata$habitat, conf=0.95, label=TRUE)
+# overlay the cluster results we calculated earlier
+ordicluster(comm.bc.mds, comm.bc.clust, col="gray")
+```
+
+Check the fit:
+Source: https://tidyecology.com/posts/nmds-ordination/#stress-does-the-map-fit
+
+```{r}
+comm.bc.mds$stress
+```
+
+0.16 is "usable" according to Clarke (1993). So we're going to try to see if trying other dimensions will reduce stress. 
+Source: https://tidyecology.com/posts/nmds-ordination/#stress-does-the-map-fit
+
+```{r}
+stress_k <- sapply(1:4, function(k) {
+  set.seed(1)
+  metaMDS(pa_matrix.1, distance = "bray", binary=TRUE, k = k, trymax = 100,
+          autotransform = FALSE, trace = FALSE)$stress
+})
+round(stress_k, 3)
+
+paper <- "#f5f4ee"; ink <- "#16241d"; forest <- "#275139"
+gold  <- "#cda23f"; abandoned <- "#b5534e"; faint <- "#5d6b61"; line <- "#dad9ca"
+
+theme_te <- theme_minimal(base_size = 12) +
+  theme(panel.grid.minor = element_blank(),
+        panel.grid.major = element_line(colour = line, linewidth = 0.3),
+        plot.background = element_rect(fill = paper, colour = NA),
+        panel.background = element_rect(fill = paper, colour = NA),
+        axis.title = element_text(colour = ink),
+        axis.text = element_text(colour = faint),
+        plot.title = element_text(colour = ink, face = "bold"))
+
+ggplot(data.frame(k = 1:4, stress = stress_k), aes(k, stress)) +
+  geom_hline(yintercept = 0.1, linetype = "dashed", color = "#b9534e") +
+  geom_line(color = "#93a87f", linewidth = 0.9) +
+  geom_point(color = "#275139", size = 3.2) +
+  scale_x_continuous(breaks = 1:4) +
+  labs(x = "Dimensions (k)", y = "Stress") +
+  theme_te
+```
+
+We'll keep it at two!
+
+Test on the ordination with a PERMANOVA. 
+Source: https://tidyecology.com/posts/envfit-and-permanova/
+
+```{r}
+set.seed(42)
+ordiplot(comm.bc.mds)
+# calculate and plot environmental variable correlations with the axes
+# use the subset of metadata that are environmental data
+plot(envfit(comm.bc.mds, sr.df[,4]))
+```
+
+*Am I adding envr variables? Or treatment doesn't count?*
+
+From Steve's code:
+```{r}
+ordiplot(comm.bc.mds)
+# calculate and plot environmental variable correlations with the axes
+# use the subset of metadata that are environmental data
+treatment.fit <- envfit(comm.bc.mds, sr.df[,4])
+treatment.fit
+plot(envfit(comm.bc.mds, sr.df[,4]))
+```
+It does not look like management explains a lot of the variation!
+
+Could make plot following: https://tidyecology.com/posts/envfit-and-permanova/
+
+# Run the PERMANOVA
+
+Source: https://tidyecology.com/posts/envfit-and-permanova/
+
+```{r}
+set.seed(42)
+adonis2(comm.bc.dist ~ full.treatment,
+        data = sr.df, permutations = 999, by = "terms")
+```
+
+Treatment does not explain a lot, as shown by small R^2 and high p-value.
+
+===============================================================================
+3. Trait diversity
+===============================================================================
+
+## Look at correlations between traits
+*ask Bella how to / if I should transform trait data*
+
+```{r}
+pairs(trait.filtered.1)
+```
+
+That looks hella funky, so transforming the data.
+
+```{r}
+traits.log <- log10(trait.filtered.1)
+pairs(traits.log)
+```
+
+That looks somewhat better?
+
+## Within site trait diversity
+
+### With mean pairwise distance (MPD)
+
+Source: https://kembellab.ca/r-workshop/biodivR/SK_Biodiversity_R.html 
+
+```{r}
+# calculate trait distance - Euclidean distance among scaled trait values - we want the full distance matrix
+trait.dist <- as.matrix(dist(scale(trait.filtered.1), method="euclidean"))
+# calculate trait ses.mpd
+comm.sesmpd.traits <- ses.mpd(as.data.frame(pa_matrix.1), trait.dist, null.model="richness", abundance.weighted=FALSE, runs=999)
+# compare trait ses.mpd between habitats
+plot(comm.sesmpd.traits$mpd.obs.z ~ sr.df$full.treatment, xlab="Treatment", ylab="Trait SES(MPD)") +
+abline(h=0, col="gray")
+```
+
+*How does it match the mpd scores to treatment?? Just order of the rows I guess??*
+
+Strong overlap with zero. We can test for a difference between treatments. 
+*ask Bella how to interpret ANOVA output!*
+```{r}
+# ANOVA
+comm.sesmpd.traits$site <- sr.df$site
+comm.sesmpd.traits$treatment <- sr.df$full.treatment
+
+model = lmerTest::lmer(mpd.obs.z ~ treatment + (1|site),
+             data=comm.sesmpd.traits,
+             REML=TRUE)
+anova(model)
+rand(model)
+```
+
+No significant difference as expected, but still check assumptions. 
+
+1) Normality
+
+Code from: https://www.statology.org/anova-assumptions/ 
+
+```{r}
+#create Q-Q plot to compare this dataset to a theoretical normal distribution 
+qqnorm(resid(model))
+
+#add straight diagonal line to plot
+qqline(resid(model))
+
+# Formal test
+shapiro.test(resid(model))
+```
+
+All good!
+
+2) Homoscedasticity (equal variance)
+
+```{r}
+#Create box plots that show distribution of weight loss for each group
+boxplot(mpd.obs.z ~ treatment, xlab='Treatment', ylab='MPD', data=comm.sesmpd.traits)
+
+# Formally test with Bartlett's test
+bartlett.test(mpd.obs.z ~ treatment, data=comm.sesmpd.traits)
+```
+
+All good!
+
+3) Independence
+
+We included site as a random effect, which should at least partly take up part of the spatial structure of the data (results from paired control/planting sites share landscape context, and so will be more similar, ie not independent). 
+
+### With mean nearest taxon distance (MNTD)
+
+```{r}
+# calculate trait ses.mntd
+comm.sesmntd.traits <- ses.mntd(as.data.frame(pa_matrix.1), trait.dist, null.model="richness", abundance.weighted=FALSE, runs=999)
+# compare trait ses.mpd between habitats
+plot(comm.sesmntd.traits$mntd.obs.z ~ sr.df$full.treatment, xlab="Treatment", ylab="Trait SES(MNTD)") +
+abline(h=0, col="gray")
+```
+
+Strong overlap with zero. 
+
+Run the ANOVA. 
+
+```{r}
+# ANOVA
+comm.sesmntd.traits$site <- sr.df$site
+comm.sesmntd.traits$treatment <- sr.df$full.treatment
+
+model = lmerTest::lmer(mntd.obs.z ~ treatment + (1|site),
+             data=comm.sesmntd.traits,
+             REML=TRUE)
+anova(model)
+rand(model)
+```
+No differences between treatments, as before. Test assumptions:
+
+```{r}
+
+# 1) Normality
+
+#create Q-Q plot to compare this dataset to a theoretical normal distribution 
+qqnorm(resid(model))
+
+#add straight diagonal line to plot
+qqline(resid(model))
+
+# Formal test
+shapiro.test(resid(model))
+
+# 2) Homoscedasticity
+
+#Create box plots that show distribution of weight loss for each group
+boxplot(mpd.obs.z ~ treatment, xlab='Treatment', ylab='MPD', data=comm.sesmpd.traits)
+
+# Formally test with Bartlett's test
+bartlett.test(mpd.obs.z ~ treatment, data=comm.sesmpd.traits)
+```
+
+Life is good for the assumptions. 
+
+## Between site trait diversity
+
+Calculating functional trait beta-diversity:
+
+```{r}
+# calculate functional trait MNTD beta diversity
+comm.mntd.traits.dist <- comdistnt(pa_matrix.1, trait.dist, abundance.weighted=FALSE)
+```
+
+Ordination: 
+
+```{r}
+# NMDS ordination of trait distances - use monoMDS since we only have among-sample distances
+comm.mntd.traits.mds <- monoMDS(comm.mntd.traits.dist)
+```
+
+Plot:
+*start here*
+```{r}
+# set up the plotting area but don't plot anything yet
+mds.fig <- ordiplot(comm.mntd.traits.mds, type="none")
+# plot just the samples, colour by habitat, pch=19 means plot a circle
+points(mds.fig, "sites", pch=19, col="green", select=sr.df$full.treatment=="Microforest")
+points(mds.fig, "sites", pch=19, col="blue", select=sr.df$full.treatment=="Standard")
+points(mds.fig, "sites", pch=19, col="red", select=sr.df$full.treatment=="Control")
+
+# add confidence ellipses around habitat types
+ordiellipse(comm.mntd.traits.mds, sr.df$full.treatment, conf=0.95, label=TRUE)
+```
+
+So much overlap in terms of traits, lol. 
+
+Test with PERMANOVA, but we already kind of know what to expect. 
+
+```{r}
+# Trait dissimilarity explained
+adonis2(comm.mntd.traits.dist ~ full.treatment, data=sr.df, by="terms")
+```
+
+Treatment does not explain much! And not significant. Treatment groups not distinct in terms of trait diversity. 
+
+===============================================================================
+4. Taxonomic VS Trait diversity
+===============================================================================
+
+```{r}
+# calculate Mantel correlation for taxonomic Bray-Curtis vs. trait MNTD diversity
+mantel(comm.bc.dist, comm.mntd.traits.dist)
+```
+
+Strong and significant correlation, so they are telling a similar story, and the story is that treatment is not significantly affecting diversity. Other factors at play!
 
 
-Will need to download metadata (planting treatment) > could also recreate this metadata
 
-Will I need to do something with species names having spaces?
+
+
+
+
+
