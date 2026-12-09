@@ -10,7 +10,7 @@ Statistical analysis for QCBS intensive course final project
 ```{r}
 library(dplyr)
 library(tidyverse)
-#library(vegan)
+library(vegan)
 library(picante)
 library(corrplot)
 library(ggplot2)
@@ -93,10 +93,9 @@ Assumption is met.
 # Make a boxplot
 boxplot(sr.df.wide$difference)
 ```
+There are some but we have no biological reason to remove them, so we don't.
 
-There are some, but if I take those out I will have such an itty bitty sample size, so I'm keeping them. *Ask Bella*
-
-Let's do the t-test now! *Ask Bella*
+Let's do the t-test now!
 Source: https://www.statology.org/paired-samples-t-test-r/
 
 ```{r}
@@ -106,27 +105,57 @@ t.test(sr.df.wide$Planting, sr.df.wide$Control, paired=TRUE, alternative ="great
 ```
 Looks like planting sites do have higher SR than control sites. 
 
-Now we will test for a difference in species richness between treatments, using a paired Analysis of Variance (ANOVA). *Ask Steve or Bella*
+Now we will test for a difference in species richness between treatments, using an Analysis of Variance (ANOVA). 
 
 Source: https://rcompanion.org/handbook/I_07.html
 
 ```{r}
 # Run the ANOVA
-model = lmerTest::lmer(SR ~ full.treatment + (1|site),
-             data=sr.df,
-             REML=TRUE)
-anova(model)
-rand(model)
+model <- aov(sr.df$SR ~ factor(sr.df$full.treatment))
+summary(model)
+
 ```
-
-Looks like treatment and site have significant differences in species richness.
-
-*Test the assumptions!!!*
+Tukey Post-Hoc thing:
 
 ```{r}
-# Look at statology for this
+TukeyHSD(model)
 ```
 
+
+Looks like treatment and site have significant differences in species richness. Testing the assumptions: 
+
+1) Normality
+
+Code from: https://www.statology.org/anova-assumptions/ 
+
+```{r}
+#create Q-Q plot to compare this dataset to a theoretical normal distribution 
+qqnorm(resid(model))
+
+#add straight diagonal line to plot
+qqline(resid(model))
+
+# Formal test
+shapiro.test(resid(model))
+```
+
+All good!
+
+2) Homoscedasticity (equal variance)
+
+```{r}
+#Create box plots that show distribution of weight loss for each group
+boxplot(SR ~ full.treatment, xlab='Treatment', ylab='SR', data=sr.df)
+
+# Formally test with Bartlett's test
+bartlett.test(SR ~ full.treatment, data=sr.df)
+```
+
+All good!
+
+3) Independence
+
+The sites are far enough from each other that the ARUs are recording different soundscapes (ie, ARUs in paired sites do not pick up the same sounds). However, the physical proximity of paired sites is such that they share very similar landscape context. Therefore, there is spatial structure to the data. We initially wanted to include site pair as a random effect to capture some of this spatial structure, but  our small sample size does not give us sufficient statistical power to add this in our models. We should thus take extreme caution in interpreting the results of the ANOVA.
 
 ===============================================================================
 2.B Taxonomic diversity - SPECIES COMPOSITION
@@ -137,8 +166,6 @@ With additional help from: https://researchdatapod.com/bray-curtis-dissimilarity
 
 # Hierarchical clustering by Bray-Curtis dissimilarity
 
-??does this work without abundance data??
-
 ```{r}
 # calculate Bray-Curtis distance among samples
 comm.bc.dist <- vegdist(pa_matrix.1, method="bray", binary=TRUE)
@@ -148,9 +175,9 @@ comm.bc.clust <- hclust(comm.bc.dist, method="average")
 plot(comm.bc.clust, ylab="Bray-Curtis dissimilarity")
 ```
 
-Makes sense that within same park are clustered together - although interesting for MAVI!
+Makes sense that site pairs are clustered together.
 
-Now we perform the ordination! *check with Steve?*
+Now we perform the ordination!
 
 ```{r}
 # The metaMDS function automatically transforms data and checks solution robustness
@@ -238,9 +265,7 @@ ordiplot(comm.bc.mds)
 plot(envfit(comm.bc.mds, sr.df[,4]))
 ```
 
-*Am I adding envr variables? Or treatment doesn't count?*
-
-From Steve's code:
+*include this?*
 ```{r}
 ordiplot(comm.bc.mds)
 # calculate and plot environmental variable correlations with the axes
@@ -270,13 +295,13 @@ Treatment does not explain a lot, as shown by small R^2 and high p-value.
 ===============================================================================
 
 ## Look at correlations between traits
-*ask Bella how to / if I should transform trait data*
+
 
 ```{r}
 pairs(trait.filtered.1)
 ```
 
-That looks hella funky, so transforming the data.
+That does not look normally distributed, so we will run our tests, check if the assumption of normality is validated, and then transform the data as needed. 
 
 ```{r}
 traits.log <- log10(trait.filtered.1)
@@ -301,10 +326,8 @@ plot(comm.sesmpd.traits$mpd.obs.z ~ sr.df$full.treatment, xlab="Treatment", ylab
 abline(h=0, col="gray")
 ```
 
-*How does it match the mpd scores to treatment?? Just order of the rows I guess??*
-
 Strong overlap with zero. We can test for a difference between treatments. 
-*ask Bella how to interpret ANOVA output!*
+
 ```{r}
 # ANOVA
 comm.sesmpd.traits$site <- sr.df$site

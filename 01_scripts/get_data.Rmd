@@ -31,7 +31,7 @@ Let's get this in the form of a presence-absence matrix, which we'll need for do
 comm.1 <- comm %>% select("location", species ="species_common_name") %>%  distinct(.keep_all =TRUE)
 
 # Remove two sites that don't have their pair site
-comm.2 <- comm.1 %>% filter(!(location %in% c("HOMR-1", "PELI-2")))
+comm.2 <- comm.1 %>% filter(!(location %in% c("HOMR-1", "PELI-2", "MAVI-1", "MAVI-2")))
 
 # Add column that indicates presence (will be useful for next step)
 comm.2$presence <- 1
@@ -54,7 +54,7 @@ pa_matrix <- comm.3 %>% replace(is.na(.), 0)
   # Code from: https://www.statology.org/dplyr-replace-na-with-zero/
 
 # Make rownames the Site ID
-pa_matrix.1 <-pa_matrix %>% select(-location)
+pa_matrix.1 <-pa_matrix %>% select(-location) %>% as.data.frame()
 rownames(pa_matrix.1) <- pa_matrix$location # warning?
 head(pa_matrix.1)
 
