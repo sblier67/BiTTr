@@ -198,19 +198,20 @@ ordipointlabel(comm.bc.mds)
 
 That second plot is too crazy to be meaningful! 
 
-*Try this plot from steve??*
+Plot the ordination:
 
 ```{r}
 # ordination plots are highly customizable
 # set up the plotting area but don't plot anything yet
 mds.fig <- ordiplot(comm.bc.mds, type="none")
 # plot just the samples, colour by habitat, pch=19 means plot a circle
-points(mds.fig, "sites", pch=19, col="green", select=metadata$habitat=="Fescue")
-points(mds.fig, "sites", pch=19, col="blue", select=metadata$habitat=="Mixedgrass")
+points(mds.fig, "sites", pch=19, col="green", select=sr.df$full.treatment=="Control")
+points(mds.fig, "sites", pch=19, col="blue", select=sr.df$full.treatment=="Standard")
+points(mds.fig, "sites", pch=19, col="orange", select=sr.df$full.treatment=="Microforest")
 # add confidence ellipses around habitat types
-ordiellipse(comm.bc.mds, metadata$habitat, conf=0.95, label=TRUE)
+ordiellipse(comm.bc.mds, sr.df$full.treatment, conf=0.95, label=TRUE)
 # overlay the cluster results we calculated earlier
-ordicluster(comm.bc.mds, comm.bc.clust, col="gray")
+#ordicluster(comm.bc.mds, comm.bc.clust, col="gray")
 ```
 
 Check the fit:
@@ -257,27 +258,6 @@ We'll keep it at two!
 Test on the ordination with a PERMANOVA. 
 Source: https://tidyecology.com/posts/envfit-and-permanova/
 
-```{r}
-set.seed(42)
-ordiplot(comm.bc.mds)
-# calculate and plot environmental variable correlations with the axes
-# use the subset of metadata that are environmental data
-plot(envfit(comm.bc.mds, sr.df[,4]))
-```
-
-*include this?*
-```{r}
-ordiplot(comm.bc.mds)
-# calculate and plot environmental variable correlations with the axes
-# use the subset of metadata that are environmental data
-treatment.fit <- envfit(comm.bc.mds, sr.df[,4])
-treatment.fit
-plot(envfit(comm.bc.mds, sr.df[,4]))
-```
-It does not look like management explains a lot of the variation!
-
-Could make plot following: https://tidyecology.com/posts/envfit-and-permanova/
-
 # Run the PERMANOVA
 
 Source: https://tidyecology.com/posts/envfit-and-permanova/
@@ -303,13 +283,6 @@ pairs(trait.filtered.1)
 
 That does not look normally distributed, so we will run our tests, check if the assumption of normality is validated, and then transform the data as needed. 
 
-```{r}
-traits.log <- log10(trait.filtered.1)
-pairs(traits.log)
-```
-
-That looks somewhat better?
-
 ## Within site trait diversity
 
 ### With mean pairwise distance (MPD)
@@ -321,9 +294,18 @@ Source: https://kembellab.ca/r-workshop/biodivR/SK_Biodiversity_R.html
 trait.dist <- as.matrix(dist(scale(trait.filtered.1), method="euclidean"))
 # calculate trait ses.mpd
 comm.sesmpd.traits <- ses.mpd(as.data.frame(pa_matrix.1), trait.dist, null.model="richness", abundance.weighted=FALSE, runs=999)
-# compare trait ses.mpd between habitats
-plot(comm.sesmpd.traits$mpd.obs.z ~ sr.df$full.treatment, xlab="Treatment", ylab="Trait SES(MPD)") +
-abline(h=0, col="gray")
+
+# visually compare trait ses.mpd between habitats by making a boxplot
+comm.sesmpd.traits$treatment <- sr.df$full.treatment
+ggplot(data=comm.sesmpd.traits, aes(x=treatment, y=mpd.obs.z, fill=treatment)) + 
+  geom_boxplot() + 
+  geom_point() +
+  theme_classic() +
+  xlab("Treatment") +
+  ylab("Trait SES(MPD)") +
+  geom_hline(yintercept=0,col="gray") # https://www.statology.org/ggplot-horizontal-line/
+
+ggsave(filename="03_plots/SES(MPD)_traits.png") # save plot
 ```
 
 Strong overlap with zero. We can test for a difference between treatments. 
@@ -380,9 +362,19 @@ We included site as a random effect, which should at least partly take up part o
 ```{r}
 # calculate trait ses.mntd
 comm.sesmntd.traits <- ses.mntd(as.data.frame(pa_matrix.1), trait.dist, null.model="richness", abundance.weighted=FALSE, runs=999)
-# compare trait ses.mpd between habitats
-plot(comm.sesmntd.traits$mntd.obs.z ~ sr.df$full.treatment, xlab="Treatment", ylab="Trait SES(MNTD)") +
-abline(h=0, col="gray")
+
+# visually compare trait ses.mntd between habitats by making a boxplot
+comm.sesmntd.traits$treatment <- sr.df$full.treatment
+
+ggplot(data=comm.sesmntd.traits, aes(x=treatment, y=mntd.obs.z, fill=treatment)) + 
+  geom_boxplot() + 
+  geom_point() +
+  theme_classic() +
+  xlab("Treatment") +
+  ylab("Trait SES(MNTD)") +
+  geom_hline(yintercept=0,col="gray") # https://www.statology.org/ggplot-horizontal-line/
+
+ggsave(filename="03_plots/SES(MNTD)_traits.png") # save plot
 ```
 
 Strong overlap with zero. 
@@ -392,7 +384,6 @@ Run the ANOVA.
 ```{r}
 # ANOVA
 comm.sesmntd.traits$site <- sr.df$site
-comm.sesmntd.traits$treatment <- sr.df$full.treatment
 
 model = lmerTest::lmer(mntd.obs.z ~ treatment + (1|site),
              data=comm.sesmntd.traits,
@@ -443,7 +434,7 @@ comm.mntd.traits.mds <- monoMDS(comm.mntd.traits.dist)
 ```
 
 Plot:
-*start here*
+
 ```{r}
 # set up the plotting area but don't plot anything yet
 mds.fig <- ordiplot(comm.mntd.traits.mds, type="none")
