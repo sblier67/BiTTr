@@ -157,6 +157,21 @@ All good!
 
 The sites are far enough from each other that the ARUs are recording different soundscapes (ie, ARUs in paired sites do not pick up the same sounds). However, the physical proximity of paired sites is such that they share very similar landscape context. Therefore, there is spatial structure to the data. We initially wanted to include site pair as a random effect to capture some of this spatial structure, but  our small sample size does not give us sufficient statistical power to add this in our models. We should thus take extreme caution in interpreting the results of the ANOVA.
 
+We can visualize the ANOVA with a boxplot. 
+
+```{r}
+ggplot(data=sr.df, aes(x=full.treatment, y=SR, fill=full.treatment)) + 
+  geom_boxplot() + 
+  geom_point() +
+  theme_classic() +
+  xlab("Treatment") +
+  ylab("Species richness") +
+  guides(fill = guide_legend(title = "Treatment")) # Source: https://r-charts.com/ggplot2/legend/#google_vignette
+
+ggsave(filename="03_plots/sr_by_treatment.png") # save plot
+```
+
+
 ===============================================================================
 2.B Taxonomic diversity - SPECIES COMPOSITION
 ===============================================================================
@@ -312,43 +327,76 @@ Strong overlap with zero. We can test for a difference between treatments.
 
 ```{r}
 # ANOVA
+
+# Prep the data frame
 comm.sesmpd.traits$site <- sr.df$site
 comm.sesmpd.traits$treatment <- sr.df$full.treatment
 
-model = lmerTest::lmer(mpd.obs.z ~ treatment + (1|site),
-             data=comm.sesmpd.traits,
-             REML=TRUE)
-anova(model)
-rand(model)
+# Run the model
+model2 <- aov(comm.sesmpd.traits$mpd.obs.z ~ factor(comm.sesmpd.traits$treatment))
+summary(model2)
 ```
 
 No significant difference as expected, but still check assumptions. 
 
-1) Normality
+1) Normality of residuals
 
 Code from: https://www.statology.org/anova-assumptions/ 
 
 ```{r}
 #create Q-Q plot to compare this dataset to a theoretical normal distribution 
-qqnorm(resid(model))
+qqnorm(resid(model2))
 
 #add straight diagonal line to plot
-qqline(resid(model))
+qqline(resid(model2))
 
 # Formal test
-shapiro.test(resid(model))
+shapiro.test(resid(model2))
 ```
 
-All good!
+That didn't pass, so let's try with transformed data. 
+
+```{r}
+# ANOVA
+
+# We can't log transform our data right away, because we have negative values
+# We're going to add a constant to all values before log transforming
+# As suggested by: https://blogs.sas.com/content/iml/2011/04/27/log-transformations-how-to-handle-negative-data-values.html
+a = 1 - min(comm.sesmpd.traits$mpd.obs.z)
+
+# Transforme the data
+comm.sesmpd.traits$log.mpd.obs.z <- log10(comm.sesmpd.traits$mpd.obs.z + a)
+
+# Run the model
+model3 <- aov(comm.sesmpd.traits$log.mpd.obs.z ~ factor(comm.sesmpd.traits$treatment))
+summary(model3)
+```
+
+1) Normality of residuals
+
+Code from: https://www.statology.org/anova-assumptions/ 
+
+```{r}
+#create Q-Q plot to compare this dataset to a theoretical normal distribution 
+qqnorm(resid(model3))
+
+#add straight diagonal line to plot
+qqline(resid(model3))
+
+# Formal test
+shapiro.test(resid(model3))
+```
+
+That fixed it! 
 
 2) Homoscedasticity (equal variance)
 
 ```{r}
 #Create box plots that show distribution of weight loss for each group
-boxplot(mpd.obs.z ~ treatment, xlab='Treatment', ylab='MPD', data=comm.sesmpd.traits)
+boxplot(log.mpd.obs.z ~ treatment, xlab='Treatment', ylab='MPD', data=comm.sesmpd.traits)
 
 # Formally test with Bartlett's test
-bartlett.test(mpd.obs.z ~ treatment, data=comm.sesmpd.traits)
+bartlett.test(log.mpd.obs.z ~ treatment, data=comm.sesmpd.traits)
 ```
 
 All good!
@@ -385,11 +433,8 @@ Run the ANOVA.
 # ANOVA
 comm.sesmntd.traits$site <- sr.df$site
 
-model = lmerTest::lmer(mntd.obs.z ~ treatment + (1|site),
-             data=comm.sesmntd.traits,
-             REML=TRUE)
-anova(model)
-rand(model)
+model4 <- aov(comm.sesmntd.traits$mntd.obs.z ~ factor(comm.sesmntd.traits$treatment))
+summary(model4)
 ```
 No differences between treatments, as before. Test assumptions:
 
@@ -398,13 +443,13 @@ No differences between treatments, as before. Test assumptions:
 # 1) Normality
 
 #create Q-Q plot to compare this dataset to a theoretical normal distribution 
-qqnorm(resid(model))
+qqnorm(resid(model4))
 
 #add straight diagonal line to plot
-qqline(resid(model))
+qqline(resid(model4))
 
 # Formal test
-shapiro.test(resid(model))
+shapiro.test(resid(model4))
 
 # 2) Homoscedasticity
 

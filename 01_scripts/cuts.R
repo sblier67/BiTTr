@@ -30,3 +30,15 @@ Could make plot following: https://tidyecology.com/posts/envfit-and-permanova/
 traits.log <- log10(trait.filtered.1)
 pairs(traits.log)
 ```
+
+model = lmerTest::lmer(mpd.obs.z ~ treatment + (1|site),
+                       data=comm.sesmpd.traits,
+                       REML=TRUE)
+anova(model)
+rand(model)
+
+model = lmerTest::lmer(mntd.obs.z ~ treatment + (1|site),
+                       data=comm.sesmntd.traits,
+                       REML=TRUE)
+anova(model)
+rand(model)
